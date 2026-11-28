@@ -1,20 +1,23 @@
 import argparse
 
-from cues import ledger
+from cues import ledger, trial
 from cues.readback import read
-from intake import endings, evidence, overlaps
+from intake import ambiguous, endings, evidence, overlaps
 from lesson import program, rounds, seating
 from lesson.readiness import prepare
-from protocol import ApiError, arguments, build_handler, connect, run_http
+from protocol import ApiError, arguments, build_handler, connect, ensure_column, run_http
 from recap import archive
 from recap.close import finish
 
 
 def initialize_coach_store(path):
     schemas = (program.SCHEMA, seating.SCHEMA, rounds.SCHEMA, evidence.SCHEMA,
-               overlaps.SCHEMA, endings.SCHEMA, ledger.SCHEMA, archive.SCHEMA)
+               overlaps.SCHEMA, endings.SCHEMA, ledger.SCHEMA, trial.SCHEMA,
+               ambiguous.SCHEMA, archive.SCHEMA)
     with connect(path) as db:
         db.executescript(''.join(schemas))
+        ensure_column(db, 'rounds', 'mode', 'mode TEXT')
+        ensure_column(db, 'recaps', 'resolution', 'resolution TEXT')
 
 
 def build_coach_handler(path):
@@ -23,9 +26,11 @@ def build_coach_handler(path):
             if route == '/prepare':
                 return prepare(db, body)
             if route == '/start':
-                return rounds.start(db, **arguments(body, ('program_id', 'round_id', 'start_beat')))
+                return rounds.start(db, **arguments(body, ('program_id', 'round_id', 'start_beat'),
+                                                    ('mode',)))
             if route == '/deliver':
-                return evidence.deliver(db, **arguments(body, ('round_id', 'station_id', 'facts'), ('ending',)))
+                return evidence.deliver(db, **arguments(body, ('round_id', 'station_id', 'facts'),
+                                                        ('ending', 'ambiguous')))
             if route == '/read':
                 return read(db, **arguments(body, ('round_id',), ('from_sequence',)))
             if route == '/finish':

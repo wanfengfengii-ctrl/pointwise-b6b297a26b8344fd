@@ -1,6 +1,7 @@
 from dataclasses import asdict, dataclass
 import json
 
+from pedal.ambiguous import load_declaration
 from pedal.clock import advance_beat, record_terminal
 from pedal.presses import record_press
 from pedal.session import load_session
@@ -50,9 +51,16 @@ def beat(db, round_id, station_id, action, beat, request_id):
         session = load_session(db, round_id, station_id)
         previous = _find_receipt(db, round_id, request_id)
         if previous is not None:
-            if (previous['action'], previous['beat']) != (action, beat):
+            if previous.get('action') != action or previous.get('beat') != beat:
                 raise ApiError(409, 'receipt_replay_conflict')
             return previous
+        declaration = load_declaration(db, round_id, station_id)
+        if declaration is not None:
+            candidates = declaration['beats']
+            if action == 'press' and beat in candidates:
+                raise ApiError(409, 'beat_ambiguous')
+            if action == 'terminal' and beat < candidates[1]:
+                raise ApiError(409, 'terminal_before_candidates')
         first = None
         if action == 'press':
             record_press(db, session, beat, request_id)

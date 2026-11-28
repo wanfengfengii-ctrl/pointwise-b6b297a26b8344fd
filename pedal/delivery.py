@@ -1,5 +1,6 @@
 from http.client import HTTPException
 
+from pedal.ambiguous import load_declaration, load_resolution
 from pedal.clock import read_passed_beats
 from pedal.presses import read_presses
 from pedal.receipts import get_receipt
@@ -13,13 +14,20 @@ def _beat_set(values):
     return {integer(value) for value in values}
 
 
-def collect_delivery_facts(db, round_id, station_id, beats, include_terminal=False, notice_beats=None):
+def collect_delivery_facts(db, round_id, station_id, beats, include_terminal=False,
+                           notice_beats=None, include_ambiguous=False):
     selected = _beat_set(beats)
     notices = set() if notice_beats is None else _beat_set(notice_beats)
-    if type(include_terminal) is not bool or selected & notices:
+    if (type(include_terminal) is not bool or type(include_ambiguous) is not bool
+            or selected & notices):
         raise ApiError(400, 'invalid_selection')
     with transaction(db, write=False):
         session = load_session(db, round_id, station_id)
+        declaration = load_declaration(db, round_id, station_id)
+        if declaration is not None:
+            candidates = set(declaration['beats'])
+            if selected & candidates or notices & candidates:
+                raise ApiError(409, 'beat_ambiguous')
         presses = read_presses(db, session)
         passed = read_passed_beats(db, session, selected - presses.keys())
         facts = []
@@ -47,7 +55,11 @@ def collect_delivery_facts(db, round_id, station_id, beats, include_terminal=Fal
             if session.terminal_request is None:
                 raise ApiError(409, 'terminal_unconfirmed')
             ending = proof(session.terminal_request)
-        return {'round_id': round_id, 'station_id': station_id, 'facts': facts, 'ending': ending}
+        result = {'round_id': round_id, 'station_id': station_id, 'facts': facts, 'ending': ending}
+        if include_ambiguous and declaration is not None:
+            resolution = load_resolution(db, round_id, station_id)
+            result['ambiguous'] = declaration if resolution is None else resolution
+        return result
 
 
 def submit_delivery(db, coach_port, **selection):

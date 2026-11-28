@@ -1,7 +1,7 @@
 import argparse
 
 from lesson.seating import ROLES, require_role
-from pedal import clock, presses, receipts, session
+from pedal import ambiguous, clock, presses, receipts, session
 from pedal.delivery import collect_delivery_facts, submit_delivery
 from protocol import ApiError, arguments, build_handler, connect, identifier, run_http, transaction
 
@@ -10,7 +10,7 @@ def initialize_station_store(path, station_id, role):
     identifier(station_id)
     require_role(role)
     with connect(path) as db:
-        db.executescript(session.SCHEMA + presses.SCHEMA + clock.SCHEMA + receipts.SCHEMA)
+        db.executescript(session.SCHEMA + presses.SCHEMA + clock.SCHEMA + receipts.SCHEMA + ambiguous.SCHEMA)
         with transaction(db):
             db.execute('INSERT OR IGNORE INTO station_identity VALUES (1, ?, ?)', (station_id, role))
             if session.require_station(db, station_id) != role:
@@ -26,12 +26,16 @@ def build_station_handler(path, station_id, coach_port):
                 return session.attach_round(db, body, station_id)
             if route == '/beat':
                 return receipts.beat(db, **arguments(body, identity + ('action', 'beat', 'request_id')))
+            if route == '/ambiguous':
+                return ambiguous.ambiguous(db, **arguments(body, identity + ('action', 'request_id'),
+                                                           ('beats', 'event_id', 'beat')))
             if route == '/position':
                 return clock.get_position(db, **arguments(body, identity))
             if route == '/receipt':
                 return receipts.get_receipt(db, **arguments(body, identity + ('request_id',)))
             if route in ('/collect', '/submit'):
-                selection = arguments(body, identity + ('beats',), ('include_terminal', 'notice_beats'))
+                selection = arguments(body, identity + ('beats',),
+                                      ('include_terminal', 'notice_beats', 'include_ambiguous'))
                 if route == '/collect':
                     return collect_delivery_facts(db, **selection)
                 return submit_delivery(db, coach_port, **selection)

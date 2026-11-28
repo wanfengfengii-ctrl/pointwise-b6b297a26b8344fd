@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import json
 
 from lesson.rounds import RoundSnapshot
 from protocol import ApiError, encode, identifier, transaction
@@ -34,6 +35,7 @@ class StationSession:
     last_press: int | None
     terminal_beat: int | None
     terminal_request: str | None
+    mode: str | None = None
 
     @property
     def first_unpassed(self):
@@ -52,14 +54,15 @@ def load_session(db, round_id, station_id):
     identifier(round_id)
     require_station(db, station_id)
     row = db.execute('''
-        SELECT station_id, role, start_beat, passed_beat, last_press, terminal_beat, terminal_request
+        SELECT station_id, role, start_beat, passed_beat, last_press, terminal_beat, terminal_request, snapshot
         FROM sessions WHERE round_id = ?
     ''', (round_id,)).fetchone()
     if row is None:
         raise ApiError(404, 'session_unknown')
-    station, role, start, passed, last_press, terminal, terminal_request = row
+    station, role, start, passed, last_press, terminal, terminal_request, snapshot = row
     bounds = [None if value is None else int(value) for value in (passed, last_press, terminal)]
-    return StationSession(round_id, station, role, int(start), *bounds, terminal_request)
+    mode = json.loads(snapshot).get('mode')
+    return StationSession(round_id, station, role, int(start), *bounds, terminal_request, mode)
 
 
 def attach_round(db, snapshot, station_id):

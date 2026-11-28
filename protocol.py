@@ -37,6 +37,12 @@ def encode(value):
     return json.dumps(value, ensure_ascii=True, sort_keys=True, allow_nan=False)
 
 
+def ensure_column(db, table, column, definition):
+    rows = db.execute(f'PRAGMA table_info({table})').fetchall()
+    if rows and all(row[1] != column for row in rows):
+        db.execute(f'ALTER TABLE {table} ADD COLUMN {definition}')
+
+
 @contextmanager
 def connect(path):
     db = sqlite3.connect(path, timeout=10, isolation_level=None)

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from intake.ambiguous import accept_ambiguous, check_fact_vs_declaration, load_ambiguous
 from intake.endings import get_ending, record_ending
 from intake.enrollment import require_enrolled_station
 from intake.overlaps import check_press_identity, compare_overlap, remember_receipt
@@ -94,11 +95,18 @@ def _accept_fact(db, snapshot, station_id, fact):
         ''', (*incoming, *key))
 
 
-def deliver(db, round_id, station_id, facts, ending=None):
+def deliver(db, round_id, station_id, facts, ending=None, ambiguous=None):
     if not isinstance(facts, list):
         raise ApiError(400, 'expected_facts')
     with transaction(db):
-        snapshot, _ = require_enrolled_station(db, round_id, station_id)
+        snapshot, role = require_enrolled_station(db, round_id, station_id)
+        declaration = resolution = None
+        if ambiguous is not None:
+            declaration, resolution = accept_ambiguous(db, snapshot, role, station_id, ambiguous)
+        else:
+            stored = load_ambiguous(db, round_id, station_id)
+            if stored is not None:
+                declaration, resolution = stored['declaration'], stored['resolution']
         if ending is not None:
             receipt = _verify_receipt(ending, snapshot, station_id)
             if receipt['action'] != 'terminal':
@@ -106,8 +114,17 @@ def deliver(db, round_id, station_id, facts, ending=None):
             remember_receipt(db, receipt)
             record_ending(db, round_id, station_id, receipt)
         for fact in facts:
+            if declaration is not None:
+                check_fact_vs_declaration(fact, declaration, resolution)
             _accept_fact(db, snapshot, station_id, fact)
-        return {'round_id': round_id, 'station_id': station_id, 'facts': facts, 'ending': ending}
+        if declaration is not None:
+            terminal = get_ending(db, round_id, station_id)
+            if terminal is not None and terminal < declaration['beats'][1]:
+                raise ApiError(409, 'ambiguous_terminal_conflict')
+        result = {'round_id': round_id, 'station_id': station_id, 'facts': facts, 'ending': ending}
+        if ambiguous is not None:
+            result['ambiguous'] = ambiguous
+        return result
 
 
 def get_beat_evidence(db, snapshot, station_id, beat):
