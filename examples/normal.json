@@ -1,0 +1,11 @@
+{
+  "start_beat": 10,
+  "stations": {
+    "A": [["press", 10, "a10"], ["advance", 10, "A.pass.10"], ["press", 11, "a11"], ["terminal", 11, "A.end.11"]],
+    "B": [["press", 10, "b10"], ["advance", 11, "B.pass.11"], ["terminal", 11, "B.end.11"]]
+  },
+  "deliveries_before_reads": [
+    [["A", [10], false], ["B", [10], false]],
+    [["A", [11], true], ["B", [11], true]]
+  ]
+}
